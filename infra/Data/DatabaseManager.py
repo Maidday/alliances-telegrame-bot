@@ -1,0 +1,155 @@
+from singleton_decorator import singleton
+from asyncio.locks import Lock
+import traceback
+from pathlib import Path
+import sqlite3 as sql
+from gameClasses.Game import Game
+from gameClasses.Tank import Tank
+
+@singleton
+class DatabaseManager:
+
+    __lock = Lock()
+    
+    def __init__(self):
+        
+        self.__createDB()
+        self.__db : str = "Database/allgames.db"
+        self.__initGamesSheet()
+        self.__initPlayersSheet()
+        
+        pass
+
+    def __createDB(self):
+        try:
+            Path("Database/").mkdir(parents=True, exist_ok=True)
+            con = sql.connect("Database/allgames.db")
+            con.close()
+        except:
+            print(traceback.format_exc())
+
+    def __connect(self):
+        Path("Database/").mkdir(parents=True, exist_ok=True)
+        return sql.connect(self.__db)
+
+    def __initGamesSheet(self) -> None:
+        con = self.__connect()
+        cursor = con.cursor()
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS games (
+            id INTEGER PRIMARY UNIQUE KEY,
+            state TEXT DEFAULT ONGOING,
+            started_at TEXT,
+            next_payout TEXT,
+            step INTEGER
+            )
+        ''')
+        cursor.close()
+        con.close()
+
+    def __initPlayersSheet(self) -> None:
+        con = self.__connect()
+        cursor = con.cursor()
+        cursor.execute(
+        '''
+            CREATE TABLE IF NOT EXISTS players (
+            id TEXT PRIMARY UNIQUE KEY,
+            player_id INTEGER,
+            game_id INTEGER,
+            hp INTEGER DEFAULT 3,
+            ap INTEGER DEFAULT 1,
+            is_alive INTEGER DEFAULT 1,
+            coordinate_x INTEGER,
+            coordinate_y INTEGER
+            )
+        '''
+        )
+        cursor.close()
+        con.close()
+
+    async def addGame(self, game : Game):
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+            cursor.execute(
+            '''
+            INSERT OR REPLACE INTO games(id, step, started_at, next_payout)
+            VALUES(?, ?, DATETIME('now'), DATETIME('now', ?))
+            ''',
+            (game.chatID, game.step, f'+{game.step} hours')
+            )
+            con.commit()
+            cursor.close()
+            con.close()
+
+    async def addPlayer(self, target : Tank):
+        async with self.__lock:
+            id = target.getID()
+            gameId = target.getGameId()
+            playerId = target.getPlayerId()
+            X, Y = target.getPos()
+
+            con = self.__connect()
+            cursor = con.cursor()
+
+            cursor.execute(
+            '''
+            INSERT OR REPLACE INTO players(id, player_id, game_id, coordinate_x, coordinate_y)
+            VALUES(?, ?, ?, ?, ?)
+            ''',
+            (id, playerId, gameId, X, Y)
+            )
+            con.commit()
+
+            cursor.close()
+            con.close()
+
+    async def getGame(self, id : int) -> Game:
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+
+            cursor.execute(
+            'SELECT * FROM games WHERE id = ?',
+            (id,)
+            )
+
+            game = cursor.fetchone()
+
+            cursor.close()
+            con.close()
+
+            if game is None:
+                raise LookupError(f"Game {id} was not found")
+
+            return Game(game[0], game[4])
+
+    async def getPlayer(self, id : str) -> Tank:
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+
+            cursor.execute(
+                'SELECT * FROM players WHERE id = ?',
+                (id,)
+            )
+
+            player = cursor.fetchone()
+
+            cursor.close()
+            con.close()
+
+            if player is None:
+                raise LookupError(f"Player {id} was not found")
+
+            return Tank(player[1], player[2], player[3], player[4], player[6], player[7])
+
+
+
+
+
+    
+        
+
+
+
