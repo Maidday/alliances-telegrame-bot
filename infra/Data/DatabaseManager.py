@@ -204,7 +204,7 @@ class DatabaseManager:
             return Tank(player[1], player[2], player[3], player[4], player[6], player[7])
 
     async def playerExists(self, id : str) -> bool:
-        with self.__lock:
+        async with self.__lock:
             con = self.__connect()
             cursor = con.cursor()
 
@@ -216,7 +216,7 @@ class DatabaseManager:
             return exists
 
     async def gameExists(self, id : int) -> bool:
-            with self.__lock:
+            async with self.__lock:
                 con = self.__connect()
                 cursor = con.cursor()
     
@@ -228,7 +228,7 @@ class DatabaseManager:
                 return exists
 
     async def fieldExists(self, id : int) -> bool:
-                with self.__lock:
+                async with self.__lock:
                     con = self.__connect()
                     cursor = con.cursor()
         
