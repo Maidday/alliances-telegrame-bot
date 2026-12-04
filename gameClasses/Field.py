@@ -43,6 +43,9 @@ class Field:
     def getGameId(self) -> str:
         return self.__gameId
 
+    def getField(self) -> list[list[str]]:
+        return self.__field
+
 
     def to_data(self) -> str:
         return json.dumps(self.__field)
