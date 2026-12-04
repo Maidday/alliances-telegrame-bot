@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3 as sql
 from gameClasses.Game import Game
 from gameClasses.Tank import Tank
+from gameClasses.Field import Field
 
 @singleton
 class DatabaseManager:
@@ -17,6 +18,7 @@ class DatabaseManager:
         self.__db : str = "Database/allgames.db"
         self.__initGamesSheet()
         self.__initPlayersSheet()
+        self.__initFieldsSheet()
         
         pass
 
@@ -66,6 +68,63 @@ class DatabaseManager:
         )
         cursor.close()
         con.close()
+
+    def __initFieldsSheet(self):
+        con = self.__connect()
+        try:
+            cursor = con.cursor()
+            cursor.execute(
+                '''
+                CREATE TABLE IF NOT EXISTS fields(
+                    game_id INTEGER PRIMARY KEY,
+                    grid_json TEXT NOT NULL
+                );
+                '''
+            )
+            cursor.close()
+            con.commit()
+        finally:
+            con.close()
+
+    async def saveField(self, field: Field) -> None:
+        async with self.__lock:
+            game_id = field.getGameId()
+            grid = field.to_data()
+            con = self.__connect()
+            try:
+                cursor = con.cursor()
+                cursor.execute(
+                    '''
+                    INSERT OR REPLACE INTO fields(game_id, grid_json)
+                    VALUES(?, ?)
+                    ''',
+                    (game_id, grid)
+                )
+                con.commit()
+                cursor.close()
+            finally:
+                con.close()
+
+    async def loadField(self, id: int) -> Field:
+        async with self.__lock:
+            con = self.__connect()
+            try:
+                cursor = con.cursor()
+                cursor.execute(
+                    'SELECT game_id, grid_json FROM fields WHERE game_id = ?',
+                    (id,)
+                )
+                field = cursor.fetchone()
+                cursor.close()
+            finally:
+                con.close()
+
+            if field is None:
+                raise LookupError(f"Field for game {id} was not found")
+            return Field.from_data(str(field[0]), field[1])
+
+    
+
 
     async def addGame(self, game : Game):
         async with self.__lock:

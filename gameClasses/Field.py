@@ -1,11 +1,12 @@
 from asyncio.locks import Lock
 from typing import TYPE_CHECKING
+import json
 
 if TYPE_CHECKING:
     from gameClasses.Tank import Tank
 
 class Field:
-    def __init__(self):
+    def __init__(self, game_id : str):
         self.__field = [
             ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
             ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
@@ -29,6 +30,7 @@ class Field:
             ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
         ]
         self.__lock = Lock()
+        self.__gameId = game_id
 
     async def addPlayer(self, target : Tank) -> bool:
         async with self.__lock:
@@ -37,3 +39,20 @@ class Field:
                 self.__field[X][Y] = target.getID()
                 return True
             else: return False
+
+    def getGameId(self) -> str:
+        return self.__gameId
+
+
+    def to_data(self) -> str:
+        return json.dumps(self.__field)
+
+    @classmethod
+    def from_data(cls, game_id: str, data: str) -> "Field":
+        grid = json.loads(data)
+        if len(grid) != 20 or any(len(row) != 20 for row in grid):
+            raise ValueError("Field grid must be 20x20")
+
+        field = cls(game_id) 
+        field.__field = grid
+        return field
