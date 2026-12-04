@@ -203,6 +203,43 @@ class DatabaseManager:
 
             return Tank(player[1], player[2], player[3], player[4], player[6], player[7])
 
+    async def playerExists(self, id : str) -> bool:
+        with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+
+            cursor.execute("SELECT EXISTS(SELECT 1 FROM players WHERE id = '?')",(id))
+            exists = bool(cursor.fetchone()[0])
+            cursor.close()
+            con.close()
+
+            return exists
+
+    async def gameExists(self, id : int) -> bool:
+            with self.__lock:
+                con = self.__connect()
+                cursor = con.cursor()
+    
+                cursor.execute("SELECT EXISTS(SELECT 1 FROM games WHERE id = '?')",(id))
+                exists = bool(cursor.fetchone()[0])
+                cursor.close()
+                con.close()
+    
+                return exists
+
+    async def fieldExists(self, id : int) -> bool:
+                with self.__lock:
+                    con = self.__connect()
+                    cursor = con.cursor()
+        
+                    cursor.execute("SELECT EXISTS(SELECT 1 FROM fields WHERE game_id = '?')",(id))
+                    exists = bool(cursor.fetchone()[0])
+                    cursor.close()
+                    con.close()
+        
+                    return exists
+            
+
 
 
 
