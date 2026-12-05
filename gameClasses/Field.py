@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from gameClasses.Tank import Tank
 
 class Field:
-    def __init__(self, game_id : str):
+    def __init__(self, game_id : int):
         self.__field = [
             ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
             ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
@@ -40,7 +40,7 @@ class Field:
                 return True
             else: return False
 
-    def getGameId(self) -> str:
+    def getGameId(self) -> int:
         return self.__gameId
 
     def getField(self) -> list[list[str]]:
@@ -50,8 +50,13 @@ class Field:
     def to_data(self) -> str:
         return json.dumps(self.__field)
 
+    def getTile(self, target : tuple[int, int]) -> str:
+        X, Y = target
+
+        return self.__field[X][Y]
+
     @classmethod
-    def from_data(cls, game_id: str, data: str) -> "Field":
+    def from_data(cls, game_id: int, data: str) -> "Field":
         grid = json.loads(data)
         if len(grid) != 20 or any(len(row) != 20 for row in grid):
             raise ValueError("Field grid must be 20x20")

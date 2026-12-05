@@ -39,7 +39,7 @@ class DatabaseManager:
         cursor = con.cursor()
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS games (
-            id INTEGER PRIMARY UNIQUE KEY,
+            id INTEGER PRIMARY KEY,
             state TEXT DEFAULT ONGOING,
             started_at TEXT,
             next_payout TEXT,
@@ -55,7 +55,7 @@ class DatabaseManager:
         cursor.execute(
         '''
             CREATE TABLE IF NOT EXISTS players (
-            id TEXT PRIMARY UNIQUE KEY,
+            id TEXT PRIMARY KEY,
             player_id INTEGER,
             game_id INTEGER,
             hp INTEGER DEFAULT 3,
@@ -67,6 +67,10 @@ class DatabaseManager:
             )
         '''
         )
+        cursor.execute("PRAGMA table_info(players)")
+        columns = {row[1] for row in cursor.fetchall()}
+        if "level" not in columns:
+            cursor.execute("ALTER TABLE players ADD COLUMN level INTEGER DEFAULT 4")
         cursor.close()
         con.close()
 
@@ -122,7 +126,7 @@ class DatabaseManager:
 
             if field is None:
                 raise LookupError(f"Field for game {id} was not found")
-            return Field.from_data(str(field[0]), field[1])
+            return Field.from_data(field[0], field[1])
 
     
 
@@ -150,15 +154,19 @@ class DatabaseManager:
             X, Y = target.getPos()
             level = target.getLevel()
 
+            hp = target.getHp()
+            ap = target.getAp()
+            isAlive = int(not target.isDead())
+
             con = self.__connect()
             cursor = con.cursor()
 
             cursor.execute(
             '''
-            INSERT OR REPLACE INTO players(id, player_id, game_id, coordinate_x, coordinate_y)
-            VALUES(?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO players(id, player_id, game_id, coordinate_x, coordinate_y, level, hp, ap, is_alive)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''',
-            (id, playerId, gameId, X, Y, level)
+            (id, playerId, gameId, X, Y, level, hp, ap, isAlive)
             )
             con.commit()
 
@@ -210,7 +218,7 @@ class DatabaseManager:
             con = self.__connect()
             cursor = con.cursor()
 
-            cursor.execute("SELECT EXISTS(SELECT 1 FROM players WHERE id = '?')",(id))
+            cursor.execute("SELECT EXISTS(SELECT 1 FROM players WHERE id = ?)", (id,))
             exists = bool(cursor.fetchone()[0])
             cursor.close()
             con.close()
@@ -222,7 +230,7 @@ class DatabaseManager:
                 con = self.__connect()
                 cursor = con.cursor()
     
-                cursor.execute("SELECT EXISTS(SELECT 1 FROM games WHERE id = '?')",(id))
+                cursor.execute("SELECT EXISTS(SELECT 1 FROM games WHERE id = ?)", (id,))
                 exists = bool(cursor.fetchone()[0])
                 cursor.close()
                 con.close()
@@ -234,7 +242,7 @@ class DatabaseManager:
                     con = self.__connect()
                     cursor = con.cursor()
         
-                    cursor.execute("SELECT EXISTS(SELECT 1 FROM fields WHERE game_id = '?')",(id))
+                    cursor.execute("SELECT EXISTS(SELECT 1 FROM fields WHERE game_id = ?)", (id,))
                     exists = bool(cursor.fetchone()[0])
                     cursor.close()
                     con.close()

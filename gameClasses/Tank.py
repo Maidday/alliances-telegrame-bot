@@ -1,4 +1,5 @@
 import random
+import asyncio
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -15,6 +16,7 @@ class Tank:
         self.__gameID = gameID
         self.__ID : str = str(playerID) +"_"+ str(gameID)
         self.__pos = (X, Y)
+        self.__lock = asyncio.Lock()
 
     def __init__(self, playerID: int, gameID: int, hp : int, ap : int, X: int, Y: int, level : int):
         self.__playerID = playerID
@@ -24,13 +26,14 @@ class Tank:
         self.__hp = hp
         self.__ap = ap
         self.__level = level
+        self.__lock = asyncio.Lock()
+
+    async def setLevel(self, target : int) -> None:
+        async with self.__lock:
+            self.__level = target
 
     def getLevel(self) -> int:
         return self.__level
-
-    def setLevel(self, target : int) -> None:
-        self.__level = target
-
 
     def getID(self) -> str:
         return self.__ID
@@ -38,11 +41,17 @@ class Tank:
     def getPos(self) -> tuple[int, int]:
         return self.__pos
 
-    def randomPos(self, field : Field):
-        while True:
-            self.__pos = (random.randint(0, 19), random.randint(0, 19))
-            if field.addPlayer(self):
-                break
+
+    async def setPos(self, direction : tuple[int, int]) -> None:
+        async with self.__lock:
+            self.__pos = direction
+
+    async def randomPos(self, field : Field) -> None:
+        async with self.__lock:
+            while True:
+                self.__pos = (random.randint(0, 19), random.randint(0, 19))
+                if await field.addPlayer(self):
+                    return
 
     def getPlayerId(self):
         return self.__playerID
@@ -56,11 +65,30 @@ class Tank:
     def getAp(self):
         return self.__ap
 
-    def harm(self) -> bool:
-        self.__hp -= 1
-        return self.isDead()
+    async def harm(self) -> bool:
+        async with self.__lock:
+            self.__hp -= 1
+            return self.isDead()
 
     def isDead(self) -> bool:
         if self.__hp <= 0:
             return True
         else: return False
+
+    async def spendAp(self) -> int:
+        async with self.__lock:
+            if self.__ap > 0:
+                self.__ap -= 1
+            return self.__ap
+
+    async def addAp(self) -> int:
+        async with self.__lock:
+            self.__ap += 1
+            return self.__ap
+
+    async def upgrade(self) -> int:
+        async with self.__lock:
+            self.__ap -= 3
+            self.__level += 1
+            return self.__level
+    
