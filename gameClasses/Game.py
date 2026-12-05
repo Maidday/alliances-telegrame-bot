@@ -8,22 +8,25 @@ class Game:
         self.step = 240 if step is None else step
         self.__lock = Lock()
 
+    @staticmethod
+    def _visible_tiles(player: Tank, field: Field) -> list[tuple[int, int]]:
+        tank_x, tank_y = player.getPos()
+        level = player.getLevel()
+        return [
+            (x, y)
+            for x, row in enumerate(field.getField())
+            for y, _ in enumerate(row)
+            if abs(x - tank_x) <= level and abs(y - tank_y) <= level
+        ]
+
     async def sees(self, playerId : str) -> list[tuple[int, int]]:
         async with self.__lock:
             from infra.Data.DatabaseManager import DatabaseManager
 
             db = DatabaseManager()
             player: Tank = await db.getPlayer(playerId)
-            level = player.getLevel()
             field: Field = await db.loadField(player.getGameId())
-            tank_x, tank_y = player.getPos()
-
-            return [
-                (x, y)
-                for x, row in enumerate(field.getField())
-                for y, _ in enumerate(row)
-                if abs(x - tank_x) <= level and abs(y - tank_y) <= level
-            ]
+            return self._visible_tiles(player, field)
 
     async def moves(self, playerId : str, dir : tuple[int, int]) -> bool:
         async with self.__lock:
@@ -31,14 +34,23 @@ class Game:
             db = DatabaseManager()
             player : Tank = await db.getPlayer(playerId)
 
-            if player.getAp() < 1:
+            dx, dy = dir
+            if abs(dx) + abs(dy) != 1:
                 return False
 
-            else:
-                await player.spendAp()
-                await player.setPos(dir)
-                await db.addPlayer(player)
-                return True
+            field: Field = await db.loadField(player.getGameId())
+            old_x, old_y = player.getPos()
+            destination = (old_x + dx, old_y + dy)
+            if not await player.trySpendAp():
+                return False
+            if not await field.movePlayer(player.getID(), (old_x, old_y), destination):
+                await player.addAp()
+                return False
+
+            await player.setPos(destination)
+            await db.saveField(field)
+            await db.addPlayer(player)
+            return True
 
     async def attacks(self, playerId : str, tile : tuple[int, int]) -> bool:
         async with self.__lock:
@@ -47,11 +59,7 @@ class Game:
 
             player : Tank = await db.getPlayer(playerId)
             field : Field = await db.loadField(player.getGameId())
-            game : Game = await db.getGame(player.getGameId())
-
-            sees = await game.sees(playerId)
-
-            if tile not in sees:
+            if tile not in self._visible_tiles(player, field):
                 return False
 
             target : str = field.getTile(tile)
@@ -59,60 +67,54 @@ class Game:
             if target == "0":
                 return False
 
-            if player.getAp() < 1:
-                return False
-
             targetPlayer : Tank = await db.getPlayer(target)
 
-            await player.spendAp()
+            if not await player.trySpendAp():
+                return False
 
             await targetPlayer.harm()
+            await db.addPlayer(player)
+            await db.addPlayer(targetPlayer)
 
             return True
 
     async def aid(self, playerId : str, tile : tuple[int, int]) -> bool:
-            async with self.__lock:
-                from infra.Data.DatabaseManager import DatabaseManager
-                db : DatabaseManager = DatabaseManager()
-    
-                player : Tank = await db.getPlayer(playerId)
-                field : Field = await db.loadField(player.getGameId())
-                game : Game = await db.getGame(player.getGameId())
-    
-                sees = await game.sees(playerId)
-    
-                if tile not in sees:
-                    return False
-    
-                target : str = field.getTile(tile)
-    
-                if target == "0":
-                    return False
-    
-                if player.getAp() < 1:
-                    return False
-    
-                targetPlayer : Tank = await db.getPlayer(target)
-    
-                await player.spendAp()
-    
-                await targetPlayer.addAp()
-    
-                return True
+        async with self.__lock:
+            from infra.Data.DatabaseManager import DatabaseManager
+            db : DatabaseManager = DatabaseManager()
+
+            player : Tank = await db.getPlayer(playerId)
+            field : Field = await db.loadField(player.getGameId())
+            if tile not in self._visible_tiles(player, field):
+                return False
+
+            target : str = field.getTile(tile)
+            if target == "0":
+                return False
+
+            targetPlayer : Tank = await db.getPlayer(target)
+            if not await player.trySpendAp():
+                return False
+            await targetPlayer.addAp()
+            await db.addPlayer(player)
+            await db.addPlayer(targetPlayer)
+            return True
 
     async def upgrades(self, playerId : str) -> bool:
-        with self.__lock:
+        async with self.__lock:
             from infra.Data.DatabaseManager import DatabaseManager
 
             db = DatabaseManager()
 
-            player : Tank = db.getPlayer(playerId)
+            player : Tank = await db.getPlayer(playerId)
 
             if player.getAp() < 3:
                 return False
 
-            else:
-                player.upgrade()
-                return True
+            if not await player.upgrade():
+                return False
+
+            await db.addPlayer(player)
+            return True
 
 

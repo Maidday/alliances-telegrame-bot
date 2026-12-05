@@ -1,5 +1,5 @@
 import random
-import asyncio
+from asyncio.locks import Lock
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -16,7 +16,7 @@ class Tank:
         self.__gameID = gameID
         self.__ID : str = str(playerID) +"_"+ str(gameID)
         self.__pos = (X, Y)
-        self.__lock = asyncio.Lock()
+        self.__lock = Lock()
 
     def __init__(self, playerID: int, gameID: int, hp : int, ap : int, X: int, Y: int, level : int):
         self.__playerID = playerID
@@ -26,7 +26,7 @@ class Tank:
         self.__hp = hp
         self.__ap = ap
         self.__level = level
-        self.__lock = asyncio.Lock()
+        self.__lock = Lock()
 
     async def setLevel(self, target : int) -> None:
         async with self.__lock:
@@ -81,14 +81,23 @@ class Tank:
                 self.__ap -= 1
             return self.__ap
 
+    async def trySpendAp(self) -> bool:
+        async with self.__lock:
+            if self.__ap <= 0:
+                return False
+            self.__ap -= 1
+            return True
+
     async def addAp(self) -> int:
         async with self.__lock:
             self.__ap += 1
             return self.__ap
 
-    async def upgrade(self) -> int:
+    async def upgrade(self) -> bool:
         async with self.__lock:
+            if self.__ap < 3:
+                return False
             self.__ap -= 3
             self.__level += 1
-            return self.__level
+            return True
     

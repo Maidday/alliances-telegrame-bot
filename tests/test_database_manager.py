@@ -11,8 +11,6 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.previous_dir = os.getcwd()
         os.chdir(self.temp_dir.name)
-
-        # Reset the singleton so this test class uses the temporary database.
         DatabaseManager._instance = None
 
         self.db = DatabaseManager()

@@ -25,3 +25,10 @@ class TankAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         x, y = tank.getPos()
         self.assertEqual(field.getField()[x][y], tank.getID())
+
+    async def test_upgrade_cannot_make_ap_negative(self):
+        tank = Tank(1, 10, 3, 2, 5, 5, 4)
+
+        self.assertFalse(await tank.upgrade())
+        self.assertEqual(tank.getAp(), 2)
+        self.assertEqual(tank.getLevel(), 4)

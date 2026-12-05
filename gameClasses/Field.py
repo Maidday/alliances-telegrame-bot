@@ -40,6 +40,31 @@ class Field:
                 return True
             else: return False
 
+    async def movePlayer(
+        self,
+        player_id: str,
+        origin: tuple[int, int],
+        destination: tuple[int, int],
+    ) -> bool:
+        async with self.__lock:
+            origin_x, origin_y = origin
+            destination_x, destination_y = destination
+            if not (
+                0 <= origin_x < len(self.__field)
+                and 0 <= origin_y < len(self.__field[origin_x])
+                and 0 <= destination_x < len(self.__field)
+                and 0 <= destination_y < len(self.__field[destination_x])
+            ):
+                return False
+            if self.__field[origin_x][origin_y] != player_id:
+                return False
+            if self.__field[destination_x][destination_y] != "0":
+                return False
+
+            self.__field[origin_x][origin_y] = "0"
+            self.__field[destination_x][destination_y] = player_id
+            return True
+
     def getGameId(self) -> int:
         return self.__gameId
 
