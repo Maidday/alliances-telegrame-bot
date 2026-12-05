@@ -63,7 +63,8 @@ class DatabaseManager:
             is_alive INTEGER DEFAULT 1,
             coordinate_x INTEGER,
             coordinate_y INTEGER,
-            level INTEGER DEFAULT 4
+            level INTEGER DEFAULT 4,
+            color TEXT NOT NULL
             )
         '''
         )
@@ -157,16 +158,17 @@ class DatabaseManager:
             hp = target.getHp()
             ap = target.getAp()
             isAlive = int(not target.isDead())
+            color = target.getColor()
 
             con = self.__connect()
             cursor = con.cursor()
 
             cursor.execute(
             '''
-            INSERT OR REPLACE INTO players(id, player_id, game_id, coordinate_x, coordinate_y, level, hp, ap, is_alive)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO players(id, player_id, game_id, coordinate_x, coordinate_y, level, hp, ap, is_alive, color)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''',
-            (id, playerId, gameId, X, Y, level, hp, ap, isAlive)
+            (id, playerId, gameId, X, Y, level, hp, ap, isAlive, color)
             )
             con.commit()
 
@@ -211,7 +213,7 @@ class DatabaseManager:
             if player is None:
                 raise LookupError(f"Player {id} was not found")
 
-            return Tank(player[1], player[2], player[3], player[4], player[6], player[7], player[8])
+            return Tank(player[1], player[2], player[3], player[4], player[6], player[7], player[8], player[9])
 
     async def playerExists(self, id : str) -> bool:
         async with self.__lock:

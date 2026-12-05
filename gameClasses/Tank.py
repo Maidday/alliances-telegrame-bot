@@ -11,14 +11,17 @@ class Tank:
     __ap = 1
     __level = 4
 
-    def __init__(self, playerID: int, gameID: int, X: int, Y: int):
-        self.__playerID = playerID
-        self.__gameID = gameID
-        self.__ID : str = str(playerID) +"_"+ str(gameID)
-        self.__pos = (X, Y)
-        self.__lock = Lock()
-
-    def __init__(self, playerID: int, gameID: int, hp : int, ap : int, X: int, Y: int, level : int):
+    def __init__(
+        self,
+        playerID: int,
+        gameID: int,
+        hp: int,
+        ap: int,
+        X: int,
+        Y: int,
+        level: int,
+        color: str = "white",
+    ):
         self.__playerID = playerID
         self.__gameID = gameID
         self.__ID : str = str(playerID) +"_"+ str(gameID)
@@ -27,6 +30,8 @@ class Tank:
         self.__ap = ap
         self.__level = level
         self.__lock = Lock()
+        self.__color = "assets/image/" + color + ".webp"
+
 
     async def setLevel(self, target : int) -> None:
         async with self.__lock:
@@ -34,6 +39,9 @@ class Tank:
 
     def getLevel(self) -> int:
         return self.__level
+
+    def getColor(self) -> str:
+        return self.__color
 
     def getID(self) -> str:
         return self.__ID
