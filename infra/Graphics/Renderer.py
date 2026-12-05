@@ -2,9 +2,12 @@ from singleton_decorator import singleton
 import asyncio
 from PIL import Image
 from PIL import ImageDraw
+from PIL import ImageEnhance
 import traceback
 from pathlib import Path
 from gameClasses.Field import Field
+from gameClasses.Tank import Tank
+from gameClasses.Game import Game
 
 @singleton
 class Renderer:
@@ -79,6 +82,38 @@ class Renderer:
         if assetPath.is_absolute():
             return assetPath
         return self.__assetRoot / assetPath
+
+    async def renderFieldForPlayer(self, playerId : str):
+        with self.__lock:
+            from infra.Data.DatabaseManager import DatabaseManager
+            db = DatabaseManager()
+
+            player : Tank = await db.getPlayer(playerId)
+
+            field : Field = await db.loadField(player.getGameId())
+            game : Game = await db.getGame(player.getGameId())
+
+            sees = await game.sees(playerId)
+
+            renderedField = Image.open(self.renderField(field.getGameId())).convert("RGBA")
+
+            for (x, y) in sees:
+                x = x * self.__cellWidth()
+                y = y * self.__cellHeight()
+                overlay = Image.open("assets/image/red.webp").convert("RGBA")
+                alpha  = overlay.getchannel("A")
+                alpha = ImageEnhance.Brightness.enhance(0.5)
+                overlay.putalpha(alpha)
+                renderedField.paste(overlay, (x, y))
+
+            output = Path("tmp") / f"{playerId}.jpg"
+            output.parent.mkdir(parents=True, exist_ok=True)
+            renderedField.save(output)
+            return str(output)
+
+
+
+
 
 
     
