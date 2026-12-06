@@ -105,7 +105,7 @@ async def begin_game_session_command_handler(message: Message) -> None:
     players : list[Tank] = await db.getPlayersInGame(gameId)
     if len(players) < 2:
         await message.answer("At least two players are required to start a game.")
-        #return
+        return
 
     game.setState(Game.ONGOING)
     await db.updateGameState(gameId, game.getState())
