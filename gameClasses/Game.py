@@ -4,19 +4,32 @@ from gameClasses.Field import Field
 
 class Game:
     PLAYER_COLORS = ("red", "blue", "green", "cyan", "orange", "pink", "purple", "yellow")
+    WAITING = "WAITING"
+    ONGOING = "ONGOING"
 
     def __init__(
         self,
         chatID: int,
         step: int | None = None,
         free_colors: list[str] | None = None,
+        state: str = WAITING,
     ):
         self.chatID = chatID
         self.step = 240 if step is None else step
+        self.__state = state
         self.free_colors = list(
             self.PLAYER_COLORS if free_colors is None else free_colors
         )
         self.__lock = Lock()
+
+    def getState(self) -> str:
+        return self.__state
+
+    def setState(self, state: str) -> None:
+        self.__state = state
+
+    def isOngoing(self) -> bool:
+        return self.__state == self.ONGOING
 
     def getFreeColors(self) -> list[str]:
         return self.free_colors.copy()

@@ -41,7 +41,7 @@ class DatabaseManager:
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS games (
             id INTEGER PRIMARY KEY,
-            state TEXT DEFAULT ONGOING,
+            state TEXT DEFAULT 'WAITING',
             started_at TEXT,
             next_payout TEXT,
             step INTEGER,
@@ -50,8 +50,32 @@ class DatabaseManager:
         ''')
         cursor.execute("PRAGMA table_info(games)")
         columns = {row[1] for row in cursor.fetchall()}
+        if "state" not in columns:
+            cursor.execute(
+                "ALTER TABLE games ADD COLUMN state TEXT DEFAULT 'WAITING'"
+            )
+        if "step" not in columns:
+            cursor.execute("ALTER TABLE games ADD COLUMN step INTEGER DEFAULT 240")
+            columns.add("step")
         if "free_colors" not in columns:
             cursor.execute("ALTER TABLE games ADD COLUMN free_colors TEXT")
+        cursor.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"
+        )
+        state_migration = "game_state_lifecycle_v1"
+        cursor.execute(
+            "SELECT 1 FROM schema_migrations WHERE name = ?",
+            (state_migration,)
+        )
+        if cursor.fetchone() is None:
+            cursor.execute(
+                "UPDATE games SET state = ? WHERE state = ?",
+                (Game.WAITING, Game.ONGOING)
+            )
+            cursor.execute(
+                "INSERT INTO schema_migrations(name) VALUES(?)",
+                (state_migration,)
+            )
         cursor.execute("SELECT id FROM games WHERE free_colors IS NULL")
         for (game_id,) in cursor.fetchall():
             cursor.execute(
@@ -163,11 +187,12 @@ class DatabaseManager:
             cursor = con.cursor()
             cursor.execute(
             '''
-            INSERT OR REPLACE INTO games(id, step, started_at, next_payout, free_colors)
-            VALUES(?, ?, DATETIME('now'), DATETIME('now', ?), ?)
+            INSERT OR REPLACE INTO games(id, state, step, started_at, next_payout, free_colors)
+            VALUES(?, ?, ?, DATETIME('now'), DATETIME('now', ?), ?)
             ''',
             (
                 game.chatID,
+                game.getState(),
                 game.step,
                 f'+{game.step} hours',
                 json.dumps(game.getFreeColors()),
@@ -239,13 +264,33 @@ class DatabaseManager:
             cursor.close()
             con.close()
 
+    async def getPlayersInGame(self, gameId : int):
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+            cursor.execute(
+                "SELECT * FROM players WHERE game_id = ?",
+                (gameId,)
+            )
+            res = cursor.fetchall()
+            cursor.close()
+            con.close()
+            playersInGame : list[Tank] = []
+
+            for entry in res:
+                newPlayer : Tank = Tank(entry[1], entry[2], entry[3], entry[4], entry[6], entry[7], entry[8], Path(entry[9]).stem,)
+                playersInGame.append(newPlayer)
+
+            return playersInGame
+                
+
     async def getGame(self, id : int) -> Game:
         async with self.__lock:
             con = self.__connect()
             cursor = con.cursor()
 
             cursor.execute(
-            'SELECT * FROM games WHERE id = ?',
+            'SELECT id, step, free_colors, state FROM games WHERE id = ?',
             (id,)
             )
 
@@ -257,7 +302,44 @@ class DatabaseManager:
             if game is None:
                 raise LookupError(f"Game {id} was not found")
 
-            return Game(game[0], game[4], json.loads(game[5]))
+            return Game(
+                game[0],
+                game[1],
+                json.loads(game[2]),
+                game[3] or Game.WAITING,
+            )
+
+    async def updateGameState(self, game_id: int, state: str) -> None:
+        async with self.__lock:
+            con = self.__connect()
+            try:
+                cursor = con.cursor()
+                cursor.execute(
+                    "UPDATE games SET state = ? WHERE id = ?",
+                    (state, game_id)
+                )
+                if cursor.rowcount == 0:
+                    raise LookupError(f"Game {game_id} was not found")
+                con.commit()
+            finally:
+                con.close()
+
+    async def nextPayout(self, id : int) -> str:
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+
+            cursor.execute(
+                'SELECT next_payout FROM games WHERE id = ?',
+                (id,)
+            )
+
+            time = cursor.fetchone()
+
+            cursor.close()
+            con.close()
+
+            return time
 
     async def getPlayer(self, id : str) -> Tank:
         async with self.__lock:

@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import tempfile
@@ -30,6 +31,17 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(loaded.step, game.step)
         self.assertEqual(loaded.getFreeColors(), game.getFreeColors())
         self.assertTrue(await self.db.gameExists(game.chatID))
+
+    async def test_game_state_round_trip_and_update(self):
+        game = Game(12345)
+        await self.db.addGame(game)
+
+        loaded = await self.db.getGame(game.chatID)
+        self.assertEqual(Game.WAITING, loaded.getState())
+
+        await self.db.updateGameState(game.chatID, Game.ONGOING)
+        loaded = await self.db.getGame(game.chatID)
+        self.assertTrue(loaded.isOngoing())
 
     async def test_free_colors_are_allocated_per_game_and_persisted(self):
         game = Game(12345, 7)
@@ -98,6 +110,79 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
         migrated_player = await migrated_db.getPlayer("1_10")
         self.assertEqual("assets/image/red.webp", migrated_player.getColor())
 
+    async def test_migrates_existing_games_without_step_or_state_columns(self):
+        legacy_directory = os.path.join(self.temp_dir.name, "legacy_without_step")
+        database_directory = os.path.join(legacy_directory, "Database")
+        os.makedirs(database_directory)
+        connection = sqlite3.connect(
+            os.path.join(database_directory, "allgames.db")
+        )
+        connection.execute(
+            """
+            CREATE TABLE games (
+                id INTEGER PRIMARY KEY,
+                started_at TEXT,
+                next_payout TEXT,
+                free_colors TEXT
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO games(id, free_colors) VALUES(10, ?)",
+            (json.dumps(Game.PLAYER_COLORS),),
+        )
+        connection.commit()
+        connection.close()
+
+        os.chdir(legacy_directory)
+        DatabaseManager._instance = None
+        migrated_db = DatabaseManager()
+        existing_game = await migrated_db.getGame(10)
+
+        self.assertEqual(240, existing_game.step)
+
+        new_game = Game(11, 7)
+        await migrated_db.addGame(new_game)
+        loaded_new_game = await migrated_db.getGame(new_game.chatID)
+        self.assertEqual(new_game.step, loaded_new_game.step)
+
+    async def test_migrates_legacy_default_ongoing_state_once(self):
+        legacy_directory = os.path.join(self.temp_dir.name, "legacy_ongoing_default")
+        database_directory = os.path.join(legacy_directory, "Database")
+        os.makedirs(database_directory)
+        connection = sqlite3.connect(
+            os.path.join(database_directory, "allgames.db")
+        )
+        connection.execute(
+            """
+            CREATE TABLE games (
+                id INTEGER PRIMARY KEY,
+                state TEXT DEFAULT ONGOING,
+                started_at TEXT,
+                next_payout TEXT,
+                step INTEGER,
+                free_colors TEXT
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO games(id, step, free_colors) VALUES(10, 240, ?)",
+            (json.dumps(Game.PLAYER_COLORS),),
+        )
+        connection.commit()
+        connection.close()
+
+        os.chdir(legacy_directory)
+        DatabaseManager._instance = None
+        migrated_db = DatabaseManager()
+        migrated_game = await migrated_db.getGame(10)
+        self.assertEqual(Game.WAITING, migrated_game.getState())
+
+        await migrated_db.updateGameState(10, Game.ONGOING)
+        DatabaseManager._instance = None
+        reloaded_db = DatabaseManager()
+        self.assertTrue((await reloaded_db.getGame(10)).isOngoing())
+
     async def test_tank_round_trip(self):
         game = Game(12345, 7)
         await self.db.addGame(game)
@@ -116,6 +201,18 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(loaded.getColor(), tank.getColor())
         self.assertEqual(loaded.isDead(), tank.isDead())
         self.assertTrue(await self.db.playerExists(tank.getID()))
+
+    async def test_get_players_in_game(self):
+        game = Game(12345, 7)
+        await self.db.addGame(game)
+        color = await self.db.getFreeColor(game.chatID)
+        tank = Tank(7, game.chatID, 2, 1, 4, 5, 4, color)
+        await self.db.addPlayer(tank)
+
+        players = await self.db.getPlayersInGame(game.chatID)
+
+        self.assertEqual([tank.getID()], [player.getID() for player in players])
+        self.assertEqual([tank.getPos()], [player.getPos() for player in players])
 
     async def test_field_round_trip(self):
         field = Field(12345)
