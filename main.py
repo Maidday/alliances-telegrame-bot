@@ -39,6 +39,21 @@ PAYOUT_CHECK_INTERVAL_SECONDS = 5 * 60
 async def command_start_handler(message: Message) -> None:
     await message.answer(f"Hello, this is Alliances game!")
 
+@dp.message(Command("rules"))
+async def rules_command_handler(message : Message) -> None:
+    await message.answer(
+        f'''
+        Welcome to the Alliances! Your goal is to be the last Tank standing.\n
+        Each player starts with 3 HP and 1 AP in a random tile on a 20x20 grid.\n
+        Players can perform actions at any moment they want as long as they have enough AP.\n
+        Moving a tile, attacking and giving someone an AP point costs 1 AP.\n
+        By spending 3 AP you can increase your influence range(3 at base), which determines how far can you reach.\n
+        All players are awarded an additional AP point every 240 hours.\n
+        Dead players join jurors and vote each round. All players with at least 3 votes recieve an additional AP.(Work in progress)\n
+        May you be the last tank standing!\n
+        '''
+    )
+
 @dp.message(Command("startgame"))
 async def start_game_command_handler(message: Message) -> None:
     game_id = message.chat.id
@@ -54,7 +69,7 @@ async def start_game_command_handler(message: Message) -> None:
     createdGame = Game(game_id)
     await db.addGame(createdGame)
     await db.saveField(Field(createdGame.chatID))
-    await message.answer(f"Awaiting for players now!\nType /join to join game in this group.\nType /begin when everyone is ready.")
+    await message.answer(f"Awaiting for players now!\nType /join to join game in this group.\nType /begin when everyone is ready.\nType /rules for game rules.")
 
 @dp.message(Command("join"))
 async def join_game_command_handler(message: Message) -> None:
