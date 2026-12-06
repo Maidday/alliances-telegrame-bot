@@ -110,8 +110,8 @@ async def begin_game_session_command_handler(message: Message) -> None:
     game.setState(Game.ONGOING)
     await db.updateGameState(gameId, game.getState())
 
-    #if len(players)<2:
-    #    await message.answer(f"Not enough players in game.")
+    if len(players)<2:
+        await message.answer(f"Not enough players in game.")
 
     for player in players:
         await player.randomPos(field)
