@@ -112,7 +112,7 @@ class DatabaseManager:
             is_alive INTEGER DEFAULT 1,
             coordinate_x INTEGER,
             coordinate_y INTEGER,
-            level INTEGER DEFAULT 4,
+            level INTEGER DEFAULT 3,
             color TEXT NOT NULL
             )
         '''

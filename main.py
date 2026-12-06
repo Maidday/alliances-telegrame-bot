@@ -1,18 +1,17 @@
 import asyncio
 import logging
-import sys
-from os import getenv
 
-from aiogram import Bot, Dispatcher, html
+
+from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import CommandStart
 from aiogram.filters import Command
 from aiogram.types import Message
 from aiogram.types import FSInputFile
+from aiogram.types import EphemeralMessageParameters
 import yaml
 
-from infra.Data.DatabaseManager import DatabaseManager
 from gameClasses.Field import Field
 from gameClasses.Game import *
 from gameClasses.Tank import *
@@ -123,11 +122,19 @@ async def begin_game_session_command_handler(message: Message) -> None:
         caption=f"The game has started! Next point is in {await db.nextPayout(gameId)}"
     )
 
+    for player in players:
+        renderedForPlayer = await renderer.renderFieldForPlayer(player.getID())
+        await message.answer_photo(
+            photo=FSInputFile(renderedForPlayer),
+            ephemeral_message_parameters=EphemeralMessageParameters(
+                receiver_user_id=player.getPlayerId()
+            )
+        )
+
 
 
 
 async def main() -> None:
-    dbmanager = DatabaseManager()
     bot = Bot(token=botToken, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
     await dp.start_polling(bot)

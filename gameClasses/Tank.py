@@ -9,7 +9,7 @@ class Tank:
 
     __hp = 3
     __ap = 1
-    __level = 4
+    __level = 3
 
     def __init__(
         self,
