@@ -10,6 +10,9 @@ from aiogram.filters import Command
 from aiogram.types import Message
 from aiogram.types import FSInputFile
 from aiogram.types import EphemeralMessageParameters
+from aiogram.types import CallbackQuery
+from aiogram.types import InlineKeyboardButton
+from aiogram.types import InlineKeyboardMarkup
 import yaml
 
 from gameClasses.Field import Field
@@ -123,13 +126,192 @@ async def begin_game_session_command_handler(message: Message) -> None:
     )
 
     for player in players:
-        renderedForPlayer = await renderer.renderFieldForPlayer(player.getID())
-        await message.answer_photo(
-            photo=FSInputFile(renderedForPlayer),
-            ephemeral_message_parameters=EphemeralMessageParameters(
-                receiver_user_id=player.getPlayerId()
+        await sendPlayerSecret(player, message.bot)
+
+
+def player_controls(player: Tank) -> InlineKeyboardMarkup:
+    player_id = player.getID()
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Up",
+                    callback_data=f"move:{player_id}:-1:0",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Left",
+                    callback_data=f"move:{player_id}:0:-1",
+                ),
+                InlineKeyboardButton(
+                    text="Down",
+                    callback_data=f"move:{player_id}:1:0",
+                ),
+                InlineKeyboardButton(
+                    text="Right",
+                    callback_data=f"move:{player_id}:0:1",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Attack",
+                    callback_data=f"target:attack:{player_id}",
+                ),
+                InlineKeyboardButton(
+                    text="Aid",
+                    callback_data=f"target:aid:{player_id}",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Upgrade",
+                    callback_data=f"upgrade:{player_id}",
+                )
+            ],
+        ]
+    )
+
+
+async def sendPlayerSecret(player: Tank, bot: Bot) -> None:
+    renderer = Renderer()
+    renderedForPlayer = await renderer.renderFieldForPlayer(player.getID())
+    await bot.send_photo(
+        chat_id=player.getGameId(),
+        photo=FSInputFile(renderedForPlayer),
+        ephemeral_message_parameters=EphemeralMessageParameters(
+            receiver_user_id=player.getPlayerId()
+        ),
+        caption=(
+            f"HP = {player.getHp()}\n"
+            f"AP = {player.getAp()}\n"
+            f"Level = {player.getLevel()}"
+        ),
+        reply_markup=player_controls(player),
+    )
+
+
+async def sendGameUpdate(gameId: int, bot: Bot) -> None:
+    from infra.Data.DatabaseManager import DatabaseManager
+
+    db = DatabaseManager()
+    renderer = Renderer()
+    renderedField = await renderer.renderField(gameId)
+    await bot.send_photo(
+        chat_id=gameId,
+        photo=FSInputFile(renderedField),
+    )
+
+    players: list[Tank] = await db.getPlayersInGame(gameId)
+    for player in players:
+        await sendPlayerSecret(player, bot)
+
+
+@dp.callback_query()
+async def handle_player_action(callback: CallbackQuery) -> None:
+    if callback.data is None:
+        await callback.answer("Invalid control.", show_alert=True)
+        return
+
+    parts = callback.data.split(":")
+    action = parts[0]
+    if action == "target" and len(parts) == 3 and parts[1] in {"attack", "aid"}:
+        player_id = parts[2]
+    elif action == "move" and len(parts) == 4:
+        player_id = parts[1]
+    elif action in {"attack", "aid"} and len(parts) == 4:
+        player_id = parts[1]
+    elif action == "upgrade" and len(parts) == 2:
+        player_id = parts[1]
+    elif action == "controls" and len(parts) == 2:
+        player_id = parts[1]
+    else:
+        await callback.answer("Invalid control.", show_alert=True)
+        return
+
+    from infra.Data.DatabaseManager import DatabaseManager
+
+    db = DatabaseManager()
+    if not await db.playerExists(player_id):
+        await callback.answer("Player not found.", show_alert=True)
+        return
+
+    player: Tank = await db.getPlayer(player_id)
+    if player.getPlayerId() != callback.from_user.id:
+        await callback.answer("These controls belong to another player.", show_alert=True)
+        return
+
+    game: Game = await db.getGame(player.getGameId())
+    if not game.isOngoing():
+        await callback.answer("This game is not in progress.", show_alert=True)
+        return
+
+    if action == "target":
+        target_action = parts[1]
+        field: Field = await db.loadField(player.getGameId())
+        visible_tiles = await game.sees(player_id)
+        target_buttons: list[InlineKeyboardButton] = []
+        for x, y in visible_tiles:
+            target_id = field.getTile((x, y))
+            if target_id == "0" or target_id == player_id:
+                continue
+            target: Tank = await db.getPlayer(target_id)
+            target_buttons.append(
+                InlineKeyboardButton(
+                    text=f"Tank {target.getPlayerId()}",
+                    callback_data=f"{target_action}:{player_id}:{x}:{y}",
+                )
+            )
+
+        if not target_buttons:
+            await callback.answer("No visible players to target.", show_alert=True)
+            return
+
+        target_buttons.append(
+            InlineKeyboardButton(
+                text="Cancel",
+                callback_data=f"controls:{player_id}",
             )
         )
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[[button] for button in target_buttons]
+        )
+        await callback.answer()
+        await callback.bot.send_message(
+            chat_id=player.getGameId(),
+            text=f"Choose a player to {target_action}.",
+            reply_markup=keyboard,
+            ephemeral_message_parameters=EphemeralMessageParameters(
+                receiver_user_id=player.getPlayerId()
+            ),
+        )
+        return
+
+    if action == "controls":
+        await callback.answer()
+        await sendPlayerSecret(player, callback.bot)
+        return
+
+    if action in {"move", "attack", "aid"}:
+        try:
+            target = (int(parts[2]), int(parts[3]))
+        except ValueError:
+            await callback.answer("Invalid control.", show_alert=True)
+            return
+
+    if action == "move":
+        succeeded = await game.moves(player_id, target)
+    elif action == "attack":
+        succeeded = await game.attacks(player_id, target)
+    elif action == "aid":
+        succeeded = await game.aid(player_id, target)
+    else:
+        succeeded = await game.upgrades(player_id)
+
+    await callback.answer(
+        "Action completed." if succeeded else "Action could not be completed."
+    )
+    await sendGameUpdate(player.getGameId(), callback.bot)
 
 
 
