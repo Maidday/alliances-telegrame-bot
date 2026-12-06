@@ -6,6 +6,7 @@ class Game:
     PLAYER_COLORS = ("red", "blue", "green", "cyan", "orange", "pink", "purple", "yellow")
     WAITING = "WAITING"
     ONGOING = "ONGOING"
+    FINISHED = "FINISHED"
 
     def __init__(
         self,
@@ -30,6 +31,9 @@ class Game:
 
     def isOngoing(self) -> bool:
         return self.__state == self.ONGOING
+
+    def isFinished(self) -> bool:
+        return self.__state == self.FINISHED
 
     def getFreeColors(self) -> list[str]:
         return self.free_colors.copy()
@@ -103,9 +107,20 @@ class Game:
             if not await player.trySpendAp():
                 return False
 
-            await targetPlayer.harm()
+            target_is_dead = await targetPlayer.harm()
             await db.addPlayer(player)
-            await db.addPlayer(targetPlayer)
+            if target_is_dead:
+                if not await field.removePlayer(targetPlayer.getID()):
+                    raise RuntimeError(
+                        f"Dead player {targetPlayer.getID()} was missing from the field"
+                    )
+                await db.saveField(field)
+                await db.deletePlayer(targetPlayer.getID())
+                remaining_players = await db.getPlayersInGame(player.getGameId())
+                if len(remaining_players) <= 1:
+                    await db.updateGameState(player.getGameId(), self.FINISHED)
+            else:
+                await db.addPlayer(targetPlayer)
 
             return True
 

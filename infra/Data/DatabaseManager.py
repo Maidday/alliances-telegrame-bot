@@ -264,6 +264,28 @@ class DatabaseManager:
             cursor.close()
             con.close()
 
+    async def deletePlayer(self, player_id: str) -> None:
+        async with self.__lock:
+            con = self.__connect()
+            try:
+                cursor = con.cursor()
+                cursor.execute("DELETE FROM players WHERE id = ?", (player_id,))
+                if cursor.rowcount == 0:
+                    raise LookupError(f"Player {player_id} was not found")
+                con.commit()
+            finally:
+                con.close()
+
+    async def deletePlayersInGame(self, game_id: int) -> None:
+        async with self.__lock:
+            con = self.__connect()
+            try:
+                cursor = con.cursor()
+                cursor.execute("DELETE FROM players WHERE game_id = ?", (game_id,))
+                con.commit()
+            finally:
+                con.close()
+
     async def getPlayersInGame(self, gameId : int):
         async with self.__lock:
             con = self.__connect()
@@ -324,7 +346,7 @@ class DatabaseManager:
             finally:
                 con.close()
 
-    async def nextPayout(self, id : int) -> str:
+    async def nextPayout(self, id : int) -> str | None:
         async with self.__lock:
             con = self.__connect()
             cursor = con.cursor()
@@ -339,7 +361,69 @@ class DatabaseManager:
             cursor.close()
             con.close()
 
-            return time
+            return None if time is None else time[0]
+
+    async def getDueGameIds(self) -> list[int]:
+        async with self.__lock:
+            con = self.__connect()
+            try:
+                cursor = con.cursor()
+                cursor.execute(
+                    """
+                    SELECT id FROM games
+                    WHERE state = ?
+                        AND next_payout IS NOT NULL
+                        AND next_payout <= DATETIME('now')
+                    ORDER BY id
+                    """,
+                    (Game.ONGOING,),
+                )
+                return [row[0] for row in cursor.fetchall()]
+            finally:
+                con.close()
+
+    async def awardDuePayout(self, game_id: int) -> str | None:
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+            try:
+                cursor.execute("BEGIN IMMEDIATE")
+                cursor.execute(
+                    """
+                    SELECT COALESCE(step, 240) FROM games
+                    WHERE id = ?
+                        AND state = ?
+                        AND next_payout IS NOT NULL
+                        AND next_payout <= DATETIME('now')
+                    """,
+                    (game_id, Game.ONGOING),
+                )
+                game = cursor.fetchone()
+                if game is None:
+                    return None
+
+                interval = f"+{game[0]} hours"
+                cursor.execute(
+                    """
+                    UPDATE players SET ap = ap + 1
+                    WHERE game_id = ? AND is_alive = 1
+                    """,
+                    (game_id,),
+                )
+                cursor.execute(
+                    "UPDATE games SET next_payout = DATETIME('now', ?) WHERE id = ?",
+                    (interval, game_id),
+                )
+                cursor.execute(
+                    "SELECT next_payout FROM games WHERE id = ?",
+                    (game_id,),
+                )
+                next_payout = cursor.fetchone()[0]
+                con.commit()
+                return next_payout
+            finally:
+                cursor.close()
+                con.close()
 
     async def getPlayer(self, id : str) -> Tank:
         async with self.__lock:

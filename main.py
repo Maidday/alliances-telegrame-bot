@@ -13,6 +13,7 @@ from aiogram.types import EphemeralMessageParameters
 from aiogram.types import CallbackQuery
 from aiogram.types import InlineKeyboardButton
 from aiogram.types import InlineKeyboardMarkup
+from aiogram.exceptions import TelegramAPIError
 import yaml
 
 from gameClasses.Field import Field
@@ -31,6 +32,7 @@ with open("variables.yaml", "r") as file:
 botToken = data["token"]
 
 dp = Dispatcher()
+PAYOUT_CHECK_INTERVAL_SECONDS = 5 * 60
 
 
 @dp.message(CommandStart())
@@ -48,6 +50,7 @@ async def start_game_command_handler(message: Message) -> None:
             await message.answer("A game is already in progress in this group.")
             return
 
+    await db.deletePlayersInGame(game_id)
     createdGame = Game(game_id)
     await db.addGame(createdGame)
     await db.saveField(Field(createdGame.chatID))
@@ -100,6 +103,10 @@ async def begin_game_session_command_handler(message: Message) -> None:
         field = Field(gameId)
 
     players : list[Tank] = await db.getPlayersInGame(gameId)
+    if len(players) < 2:
+        await message.answer("At least two players are required to start a game.")
+        return
+
     game.setState(Game.ONGOING)
     await db.updateGameState(gameId, game.getState())
 
@@ -197,14 +204,50 @@ async def sendGameUpdate(gameId: int, bot: Bot) -> None:
     db = DatabaseManager()
     renderer = Renderer()
     renderedField = await renderer.renderField(gameId)
+    game: Game = await db.getGame(gameId)
+    players: list[Tank] = await db.getPlayersInGame(gameId)
+    caption = None
+    if game.isFinished():
+        if len(players) == 1:
+            caption = f"Game over! Player {players[0].getPlayerId()} is the last tank standing."
+        else:
+            caption = "Game over! No players remain."
+
     await bot.send_photo(
         chat_id=gameId,
         photo=FSInputFile(renderedField),
+        caption=caption,
     )
 
-    players: list[Tank] = await db.getPlayersInGame(gameId)
     for player in players:
         await sendPlayerSecret(player, bot)
+
+
+async def payout_scheduler(bot: Bot) -> None:
+    from infra.Data.DatabaseManager import DatabaseManager
+
+    db = DatabaseManager()
+    while True:
+        for game_id in await db.getDueGameIds():
+            next_payout = await db.awardDuePayout(game_id)
+            if next_payout is None:
+                continue
+            try:
+                await bot.send_message(
+                    chat_id=game_id,
+                    text=(
+                        "Each player received 1 AP. "
+                        f"Next payout is scheduled for {next_payout} UTC."
+                    ),
+                )
+            except TelegramAPIError:
+                logger.exception(
+                    "Could not send payout notification for game %s",
+                    game_id,
+                )
+            for player in await db.getPlayersInGame(game_id):
+                await sendPlayerSecret(player, bot)
+        await asyncio.sleep(PAYOUT_CHECK_INTERVAL_SECONDS)
 
 
 @dp.callback_query()
@@ -319,7 +362,21 @@ async def handle_player_action(callback: CallbackQuery) -> None:
 async def main() -> None:
     bot = Bot(token=botToken, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
-    await dp.start_polling(bot)
+    polling_task = asyncio.create_task(dp.start_polling(bot))
+    payout_task = asyncio.create_task(payout_scheduler(bot))
+    tasks = (polling_task, payout_task)
+    try:
+        done, _ = await asyncio.wait(
+            tasks,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 if __name__ == "__main__":
     logger.info("Start bot")

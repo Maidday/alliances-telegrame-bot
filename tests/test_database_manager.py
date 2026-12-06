@@ -43,6 +43,37 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
         loaded = await self.db.getGame(game.chatID)
         self.assertTrue(loaded.isOngoing())
 
+    async def test_due_payout_awards_only_alive_players_and_reschedules(self):
+        game = Game(12345, 1)
+        await self.db.addGame(game)
+        await self.db.updateGameState(game.chatID, Game.ONGOING)
+        alive_player = Tank(1, game.chatID, 3, 1, 2, 2, 1)
+        dead_player = Tank(2, game.chatID, 0, 5, 3, 3, 1)
+        await self.db.addPlayer(alive_player)
+        await self.db.addPlayer(dead_player)
+
+        connection = sqlite3.connect("Database/allgames.db")
+        try:
+            connection.execute(
+                "UPDATE games SET next_payout = DATETIME('now', '-1 minute') WHERE id = ?",
+                (game.chatID,),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        self.assertEqual([game.chatID], await self.db.getDueGameIds())
+        old_payout = await self.db.nextPayout(game.chatID)
+        self.assertIsInstance(old_payout, str)
+
+        next_payout = await self.db.awardDuePayout(game.chatID)
+
+        self.assertIsInstance(next_payout, str)
+        self.assertGreater(next_payout, old_payout)
+        self.assertEqual(2, (await self.db.getPlayer(alive_player.getID())).getAp())
+        self.assertEqual(5, (await self.db.getPlayer(dead_player.getID())).getAp())
+        self.assertEqual([], await self.db.getDueGameIds())
+
     async def test_free_colors_are_allocated_per_game_and_persisted(self):
         game = Game(12345, 7)
         another_game = Game(12346, 7)

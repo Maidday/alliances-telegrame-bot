@@ -40,6 +40,15 @@ class Field:
                 return True
             else: return False
 
+    async def removePlayer(self, player_id: str) -> bool:
+        async with self.__lock:
+            for row_index, row in enumerate(self.__field):
+                for column_index, occupant in enumerate(row):
+                    if occupant == player_id:
+                        self.__field[row_index][column_index] = "0"
+                        return True
+            return False
+
     async def movePlayer(
         self,
         player_id: str,

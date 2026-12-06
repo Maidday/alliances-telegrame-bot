@@ -13,7 +13,10 @@ class GameActionTests(unittest.IsolatedAsyncioTestCase):
             getPlayer=AsyncMock(side_effect=players.__getitem__),
             loadField=AsyncMock(return_value=field),
             addPlayer=AsyncMock(),
+            deletePlayer=AsyncMock(),
+            getPlayersInGame=AsyncMock(return_value=list(players.values())),
             saveField=AsyncMock(),
+            updateGameState=AsyncMock(),
         )
 
     def make_field(self, *players):
@@ -101,6 +104,26 @@ class GameActionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(target.getHp(), 2)
         self.assertEqual(db.addPlayer.await_args_list[0].args, (player,))
         self.assertEqual(db.addPlayer.await_args_list[1].args, (target,))
+
+    async def test_lethal_attack_removes_player_and_finishes_game_with_last_player(self):
+        player = Tank(1, 10, 3, 1, 5, 5, 1)
+        target = Tank(2, 10, 1, 1, 5, 6, 1)
+        field = self.make_field(player, target)
+        db = self.make_database(
+            {player.getID(): player, target.getID(): target},
+            field,
+        )
+        db.getPlayersInGame = AsyncMock(return_value=[player])
+
+        with patch("infra.Data.DatabaseManager.DatabaseManager", return_value=db):
+            attacked = await Game(10, 240).attacks(player.getID(), (5, 6))
+
+        self.assertTrue(attacked)
+        self.assertEqual("0", field.getTile((5, 6)))
+        db.deletePlayer.assert_awaited_once_with(target.getID())
+        db.saveField.assert_awaited_once_with(field)
+        db.updateGameState.assert_awaited_once_with(10, Game.FINISHED)
+        db.addPlayer.assert_awaited_once_with(player)
 
     async def test_attack_and_aid_reject_targets_outside_visibility(self):
         player = Tank(1, 10, 3, 1, 1, 1, 1)
