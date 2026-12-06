@@ -79,7 +79,7 @@ async def join_game_command_handler(message: Message) -> None:
     if color is None:
         await message.answer("No more player colors are available in this game.")
         return
-    player: Tank = Tank(message.from_user.id, gameId, 3, 1, 0, 0, 4, color)
+    player: Tank = Tank(message.from_user.id, gameId, 3, 1, 0, 0, 3, color)
     await db.addPlayer(player)
     await message.answer(f"You are entering game as {color}. Relax and wait for everyone to be ready.")
 
@@ -105,7 +105,7 @@ async def begin_game_session_command_handler(message: Message) -> None:
     players : list[Tank] = await db.getPlayersInGame(gameId)
     if len(players) < 2:
         await message.answer("At least two players are required to start a game.")
-        return
+        #return
 
     game.setState(Game.ONGOING)
     await db.updateGameState(gameId, game.getState())
