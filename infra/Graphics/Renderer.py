@@ -2,7 +2,6 @@ from singleton_decorator import singleton
 import asyncio
 from PIL import Image
 from PIL import ImageDraw
-from PIL import ImageEnhance
 import traceback
 from pathlib import Path
 from gameClasses.Field import Field
@@ -83,33 +82,37 @@ class Renderer:
             return assetPath
         return self.__assetRoot / assetPath
 
-    async def renderFieldForPlayer(self, playerId : str):
-        with self.__lock:
+    async def renderFieldForPlayer(self, playerId: str) -> str:
+        async with self.__lock:
             from infra.Data.DatabaseManager import DatabaseManager
             db = DatabaseManager()
 
-            player : Tank = await db.getPlayer(playerId)
+            player: Tank = await db.getPlayer(playerId)
 
-            field : Field = await db.loadField(player.getGameId())
-            game : Game = await db.getGame(player.getGameId())
+            field: Field = await db.loadField(player.getGameId())
+            game: Game = await db.getGame(player.getGameId())
 
             sees = await game.sees(playerId)
 
-            renderedField = Image.open(self.renderField(field.getGameId())).convert("RGBA")
+        with Image.open(await self.renderField(field.getGameId())) as fieldImage:
+            renderedField = fieldImage.convert("RGBA")
 
-            for (x, y) in sees:
-                x = x * self.__cellWidth()
-                y = y * self.__cellHeight()
-                overlay = Image.open("assets/image/red.webp").convert("RGBA")
-                alpha  = overlay.getchannel("A")
-                alpha = ImageEnhance.Brightness.enhance(0.5)
-                overlay.putalpha(alpha)
-                renderedField.paste(overlay, (x, y))
+        with Image.open(self.__resolveAssetPath("assets/image/red.webp")) as redImage:
+            overlay = redImage.convert("RGBA").resize(
+                (self.__cellWidth, self.__cellHeight)
+            )
+        overlay.putalpha(128)
 
-            output = Path("tmp") / f"{playerId}.jpg"
-            output.parent.mkdir(parents=True, exist_ok=True)
-            renderedField.save(output)
-            return str(output)
+        for row, col in sees:
+            renderedField.alpha_composite(
+                overlay,
+                (col * self.__cellWidth, row * self.__cellHeight),
+            )
+
+        output = Path("tmp") / f"{playerId}.jpg"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        renderedField.convert("RGB").save(output)
+        return str(output)
 
 
 
