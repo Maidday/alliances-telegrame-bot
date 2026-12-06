@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 
@@ -27,10 +28,82 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(loaded.chatID, game.chatID)
         self.assertEqual(loaded.step, game.step)
+        self.assertEqual(loaded.getFreeColors(), game.getFreeColors())
         self.assertTrue(await self.db.gameExists(game.chatID))
 
+    async def test_free_colors_are_allocated_per_game_and_persisted(self):
+        game = Game(12345, 7)
+        another_game = Game(12346, 7)
+        await self.db.addGame(game)
+        await self.db.addGame(another_game)
+
+        allocated = [
+            await self.db.getFreeColor(game.chatID)
+            for _ in range(len(Game.PLAYER_COLORS))
+        ]
+
+        self.assertEqual(list(Game.PLAYER_COLORS), allocated)
+        self.assertIsNone(await self.db.getFreeColor(game.chatID))
+        self.assertEqual([], (await self.db.getGame(game.chatID)).getFreeColors())
+        self.assertEqual(
+            list(Game.PLAYER_COLORS),
+            (await self.db.getGame(another_game.chatID)).getFreeColors(),
+        )
+
+    async def test_migrates_existing_game_colors_from_players(self):
+        legacy_directory = os.path.join(self.temp_dir.name, "legacy")
+        database_directory = os.path.join(legacy_directory, "Database")
+        os.makedirs(database_directory)
+        connection = sqlite3.connect(
+            os.path.join(database_directory, "allgames.db")
+        )
+        connection.executescript(
+            """
+            CREATE TABLE games (
+                id INTEGER PRIMARY KEY,
+                state TEXT,
+                started_at TEXT,
+                next_payout TEXT,
+                step INTEGER
+            );
+            INSERT INTO games(id, step) VALUES(10, 240);
+            CREATE TABLE players (
+                id TEXT PRIMARY KEY,
+                player_id INTEGER,
+                game_id INTEGER,
+                hp INTEGER,
+                ap INTEGER,
+                is_alive INTEGER,
+                coordinate_x INTEGER,
+                coordinate_y INTEGER,
+                level INTEGER,
+                color TEXT NOT NULL
+            );
+            INSERT INTO players(id, player_id, game_id, color)
+            VALUES('1_10', 1, 10, 'assets/image/red.webp');
+            """
+        )
+        connection.close()
+
+        os.chdir(legacy_directory)
+        DatabaseManager._instance = None
+        migrated_db = DatabaseManager()
+        migrated_game = await migrated_db.getGame(10)
+
+        self.assertNotIn("red", migrated_game.getFreeColors())
+        self.assertEqual(
+            len(Game.PLAYER_COLORS) - 1,
+            len(migrated_game.getFreeColors()),
+        )
+        migrated_player = await migrated_db.getPlayer("1_10")
+        self.assertEqual("assets/image/red.webp", migrated_player.getColor())
+
     async def test_tank_round_trip(self):
-        tank = Tank(7, 12345, 2, 3, 12, 15, 5)
+        game = Game(12345, 7)
+        await self.db.addGame(game)
+        color = await self.db.getFreeColor(game.chatID)
+        self.assertIsNotNone(color)
+        tank = Tank(7, game.chatID, 2, 3, 12, 15, 5, color)
         await self.db.addPlayer(tank)
         loaded = await self.db.getPlayer(tank.getID())
 
@@ -40,6 +113,7 @@ class DatabaseManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(loaded.getAp(), tank.getAp())
         self.assertEqual(loaded.getPos(), tank.getPos())
         self.assertEqual(loaded.getLevel(), tank.getLevel())
+        self.assertEqual(loaded.getColor(), tank.getColor())
         self.assertEqual(loaded.isDead(), tank.isDead())
         self.assertTrue(await self.db.playerExists(tank.getID()))
 

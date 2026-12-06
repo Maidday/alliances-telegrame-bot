@@ -3,6 +3,7 @@ from asyncio.locks import Lock
 import traceback
 from pathlib import Path
 import sqlite3 as sql
+import json
 from gameClasses.Game import Game
 from gameClasses.Tank import Tank
 from gameClasses.Field import Field
@@ -16,8 +17,8 @@ class DatabaseManager:
         
         self.__createDB()
         self.__db : str = "Database/allgames.db"
-        self.__initGamesSheet()
         self.__initPlayersSheet()
+        self.__initGamesSheet()
         self.__initFieldsSheet()
         
         pass
@@ -43,9 +44,33 @@ class DatabaseManager:
             state TEXT DEFAULT ONGOING,
             started_at TEXT,
             next_payout TEXT,
-            step INTEGER
+            step INTEGER,
+            free_colors TEXT
             )
         ''')
+        cursor.execute("PRAGMA table_info(games)")
+        columns = {row[1] for row in cursor.fetchall()}
+        if "free_colors" not in columns:
+            cursor.execute("ALTER TABLE games ADD COLUMN free_colors TEXT")
+        cursor.execute("SELECT id FROM games WHERE free_colors IS NULL")
+        for (game_id,) in cursor.fetchall():
+            cursor.execute(
+                "SELECT color FROM players WHERE game_id = ?",
+                (game_id,)
+            )
+            assigned_colors = {
+                Path(row[0]).stem for row in cursor.fetchall()
+            }
+            free_colors = [
+                color
+                for color in Game.PLAYER_COLORS
+                if color not in assigned_colors
+            ]
+            cursor.execute(
+                "UPDATE games SET free_colors = ? WHERE id = ?",
+                (json.dumps(free_colors), game_id)
+            )
+        con.commit()
         cursor.close()
         con.close()
 
@@ -138,14 +163,53 @@ class DatabaseManager:
             cursor = con.cursor()
             cursor.execute(
             '''
-            INSERT OR REPLACE INTO games(id, step, started_at, next_payout)
-            VALUES(?, ?, DATETIME('now'), DATETIME('now', ?))
+            INSERT OR REPLACE INTO games(id, step, started_at, next_payout, free_colors)
+            VALUES(?, ?, DATETIME('now'), DATETIME('now', ?), ?)
             ''',
-            (game.chatID, game.step, f'+{game.step} hours')
+            (
+                game.chatID,
+                game.step,
+                f'+{game.step} hours',
+                json.dumps(game.getFreeColors()),
+            )
             )
             con.commit()
             cursor.close()
             con.close()
+
+    async def getFreeColor(self, gameId: int) -> str | None:
+        async with self.__lock:
+            con = self.__connect()
+            cursor = con.cursor()
+            try:
+                cursor.execute("BEGIN IMMEDIATE")
+                cursor.execute(
+                    "SELECT free_colors FROM games WHERE id = ?",
+                    (gameId,)
+                )
+                game_row = cursor.fetchone()
+                if game_row is None:
+                    raise LookupError(f"Game {gameId} was not found")
+
+                free_colors = json.loads(game_row[0])
+                game = Game(gameId, free_colors=free_colors)
+                color = game.takeFreeColor()
+                if color is None:
+                    con.commit()
+                    return None
+
+                cursor.execute(
+                    "UPDATE games SET free_colors = ? WHERE id = ?",
+                    (json.dumps(game.getFreeColors()), gameId)
+                )
+                con.commit()
+                return color
+            except Exception:
+                con.rollback()
+                raise
+            finally:
+                cursor.close()
+                con.close()
 
     async def addPlayer(self, target : Tank):
         async with self.__lock:
@@ -158,7 +222,7 @@ class DatabaseManager:
             hp = target.getHp()
             ap = target.getAp()
             isAlive = int(not target.isDead())
-            color = target.getColor()
+            color = Path(target.getColor()).stem
 
             con = self.__connect()
             cursor = con.cursor()
@@ -193,7 +257,7 @@ class DatabaseManager:
             if game is None:
                 raise LookupError(f"Game {id} was not found")
 
-            return Game(game[0], game[4])
+            return Game(game[0], game[4], json.loads(game[5]))
 
     async def getPlayer(self, id : str) -> Tank:
         async with self.__lock:
@@ -213,7 +277,16 @@ class DatabaseManager:
             if player is None:
                 raise LookupError(f"Player {id} was not found")
 
-            return Tank(player[1], player[2], player[3], player[4], player[6], player[7], player[8], player[9])
+            return Tank(
+                player[1],
+                player[2],
+                player[3],
+                player[4],
+                player[6],
+                player[7],
+                player[8],
+                Path(player[9]).stem,
+            )
 
     async def playerExists(self, id : str) -> bool:
         async with self.__lock:

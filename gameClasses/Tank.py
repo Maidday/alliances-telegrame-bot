@@ -108,4 +108,9 @@ class Tank:
             self.__ap -= 3
             self.__level += 1
             return True
+
+    @staticmethod
+    async def randomColor() -> str:
+        pool = ["red", "blue", "green", "cyan", "orange", "pink", "purple", "yellow"]
+        return random.choice(pool)
     

@@ -3,10 +3,28 @@ from gameClasses.Tank import Tank
 from gameClasses.Field import Field
 
 class Game:
-    def __init__(self, chatID : int, step : int):
+    PLAYER_COLORS = ("red", "blue", "green", "cyan", "orange", "pink", "purple", "yellow")
+
+    def __init__(
+        self,
+        chatID: int,
+        step: int | None = None,
+        free_colors: list[str] | None = None,
+    ):
         self.chatID = chatID
         self.step = 240 if step is None else step
+        self.free_colors = list(
+            self.PLAYER_COLORS if free_colors is None else free_colors
+        )
         self.__lock = Lock()
+
+    def getFreeColors(self) -> list[str]:
+        return self.free_colors.copy()
+
+    def takeFreeColor(self) -> str | None:
+        if not self.free_colors:
+            return None
+        return self.free_colors.pop(0)
 
     @staticmethod
     def _visible_tiles(player: Tank, field: Field) -> list[tuple[int, int]]:

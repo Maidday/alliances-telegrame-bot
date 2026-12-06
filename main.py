@@ -13,6 +13,7 @@ import yaml
 
 from infra.Data.DatabaseManager import DatabaseManager
 from gameClasses.Game import *
+from gameClasses.Tank import *
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logging.getLogger("root").setLevel(logging.INFO)
@@ -29,12 +30,32 @@ dp = Dispatcher()
 
 @dp.message(CommandStart())
 async def command_start_handler(message: Message) -> None:
-    await message.answer(f"Hello, {html.bold(message.from_user.id)}")
+    await message.answer(f"Hello, this is Alliances game!")
 
 @dp.message(Command("startgame"))
 async def start_game_command_handler(message: Message) -> None:
     createdGame = Game(message.chat.id)
-    await message.answer(f"Game created in chat {createdGame.chatID}")
+    from infra.Data.DatabaseManager import DatabaseManager
+    db = DatabaseManager()
+    await db.addGame(createdGame)
+    await message.answer(f"Awaiting for players now!\nType /join to join game in this group.\nType /begin when everyone is ready.")
+
+@dp.message(Command("join"))
+async def join_game_command_handler(message: Message) -> None:
+    gameId = message.chat.id
+    from infra.Data.DatabaseManager import DatabaseManager
+    db = DatabaseManager()
+    if not await db.gameExists(gameId):
+        await message.answer(f"There is no game in this group.")
+    else:
+        color = await db.getFreeColor(gameId)
+        if color is None:
+            await message.answer("No more player colors are available in this game.")
+            return
+        player : Tank = Tank(message.from_user.id, gameId, 3, 1, 0, 0, 4, color)
+        await db.addPlayer(player)
+        await message.answer(f"You are entering game as {color}. Relax and wait for everyone to be ready.")
+
 
 async def main() -> None:
     dbmanager = DatabaseManager()
